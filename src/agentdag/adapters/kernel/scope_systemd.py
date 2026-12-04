@@ -60,6 +60,12 @@ _CGROUP_POLL_TIMEOUT_S = 10.0
 
 _CONFIRM_POLL_INTERVAL_S = 0.1
 
+_KEPT_FROM_CALLER = ("SYSTEMROOT",)
+"""The one name :meth:`SystemdScope.start` takes from this process when the caller's
+``env`` lacks it, matching :class:`~agentdag.adapters.kernel.scope_none.NoScope`: a
+Windows child without ``SYSTEMROOT`` cannot start. Linux has no such variable, so on the
+hosts this scope runs on it adds nothing to the caller's allowlist."""
+
 
 def _with_scope_suffix(unit: str) -> str:
     """Normalise ``unit`` onto the ``.scope``-suffixed form systemd actually uses.
@@ -115,7 +121,8 @@ class SystemdScope:
                 whatever is given, and the returned handle's ``unit`` carries that
                 full name.
             argv: The command to run inside the scope.
-            env: The child's environment, used AS GIVEN.
+            env: The child's environment, used as given, except that this process's
+                ``SYSTEMROOT`` is added when ``env`` lacks it (:data:`_KEPT_FROM_CALLER`).
             cwd: The child's working directory.
 
         Returns:
@@ -137,7 +144,7 @@ class SystemdScope:
         with os.fdopen(log_fd, "ab") as log_fh:
             proc = subprocess.Popen(  # nosec B603  # noqa: S603 - a resolved executable plus the caller's own argv, never a shell string
                 [_resolved("systemd-run"), "--user", "--scope", f"--unit={full_unit}", "--collect", *argv],
-                env=dict(env),
+                env={**{k: os.environ[k] for k in _KEPT_FROM_CALLER if k in os.environ}, **env},
                 cwd=cwd,
                 stdout=log_fh,
                 stderr=subprocess.STDOUT,

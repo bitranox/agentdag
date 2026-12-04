@@ -52,6 +52,12 @@ _POLL_INTERVAL_S = 0.05
 _POSIX = sys.platform != "win32"
 """Whether this host has process groups to start the child in and to signal."""
 
+_KEPT_FROM_CALLER = ("SYSTEMROOT",)
+"""The one name :meth:`NoScope.start` takes from this process when the caller's ``env``
+lacks it: a Windows child without ``SYSTEMROOT`` dies before it does any work (WinError
+10106 on importing asyncio, "failed to get random numbers"). It is a directory path, not
+a secret, so adding it keeps the caller's allowlist a real boundary."""
+
 
 class NoScope:
     """Scope port over a plain child process (``subprocess.Popen``): no cgroup, no unit."""
@@ -74,8 +80,10 @@ class NoScope:
             unit: A name for this process; only used to look it up again in
                 :meth:`is_alive`/:meth:`kill` - no OS-level unit is created.
             argv: The command to run.
-            env: The child's environment, used AS GIVEN (never merged with this
-                process's own - the caller decides exactly what the child inherits).
+            env: The child's environment, used as given (never merged with this
+                process's own - the caller decides what the child inherits), except
+                that this process's ``SYSTEMROOT`` is added when ``env`` lacks it
+                (:data:`_KEPT_FROM_CALLER`).
             cwd: The child's working directory.
 
         Returns:
@@ -91,7 +99,12 @@ class NoScope:
             # only the process launched here. It also detaches the child from the CLI's
             # terminal, so a Ctrl-C in the operator's shell no longer reaches a background run.
             proc = subprocess.Popen(  # nosec B603  # noqa: S603
-                argv, env=dict(env), cwd=cwd, stdout=log_fh, stderr=subprocess.STDOUT, start_new_session=_POSIX
+                argv,
+                env={**{k: os.environ[k] for k in _KEPT_FROM_CALLER if k in os.environ}, **env},
+                cwd=cwd,
+                stdout=log_fh,
+                stderr=subprocess.STDOUT,
+                start_new_session=_POSIX,
             )
         self._processes[unit] = proc
         return ScopeHandle(unit=unit, pid=proc.pid, log_path=log_path)

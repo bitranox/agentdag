@@ -16,11 +16,13 @@ scope-selection probe :func:`~agentdag.composition.kernel._choose_scope` keys on
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -158,6 +160,75 @@ def test_noscope_confirm_reports_the_captured_stderr_for_an_early_failure(tmp_pa
     assert "boom: bad argv" in result.stderr
     assert handle.log_path.is_file()
     assert "boom: bad argv" in handle.log_path.read_text(encoding="utf-8")
+
+
+_REPORT_ENV_ARGV = [
+    sys.executable,
+    "-c",
+    "import json, os; "
+    "print(json.dumps({'names': sorted(os.environ), "
+    "'SYSTEMROOT': os.environ.get('SYSTEMROOT'), 'KEPT': os.environ.get('KEPT')}), flush=True)",
+]
+"""Reports the NAMES of the child's environment and only the two values the tests check.
+
+Never the whole environment: a failing assertion prints what it compared, and a CI log
+must not carry the values of whatever the runner has set."""
+
+
+@dataclass(frozen=True)
+class _ChildEnv:
+    """What :data:`_REPORT_ENV_ARGV` reported about the child's environment."""
+
+    names: frozenset[str]
+    systemroot: str | None
+    kept: str | None
+
+
+def _child_environment(scope: NoScope, *, unit: str, env: dict[str, str], cwd: Path) -> _ChildEnv:
+    """Start :data:`_REPORT_ENV_ARGV` under ``scope`` and return what it reported."""
+    handle = scope.start(unit=unit, argv=_REPORT_ENV_ARGV, env=env, cwd=cwd)
+    result = scope.confirm(handle, timeout_s=10.0)
+    assert result.alive is True, result.stderr
+    line = handle.log_path.read_text(encoding="utf-8").strip().splitlines()[-1]
+    reported = json.loads(line)
+    return _ChildEnv(
+        names=frozenset(str(name) for name in reported["names"]),
+        systemroot=reported["SYSTEMROOT"],
+        kept=reported["KEPT"],
+    )
+
+
+@pytest.mark.os_agnostic
+def test_noscope_adds_only_the_callers_systemroot_to_the_given_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child given an environment without ``SYSTEMROOT`` gets this process's, and nothing else.
+
+    Without it a Windows child dies before it does any work; with anything more, the
+    caller's allowlist (``run start``'s background env) would stop being a boundary.
+    """
+    if "SYSTEMROOT" not in os.environ:
+        monkeypatch.setenv("SYSTEMROOT", "/opt/example-systemroot")
+    monkeypatch.setenv("AGENTDAG_TEST_NOT_ALLOWED", "must-not-reach-the-child")
+
+    reported = _child_environment(NoScope(), unit="agentdag-noscope-env-topup", env={"KEPT": "yes"}, cwd=tmp_path)
+
+    assert reported.systemroot == os.environ["SYSTEMROOT"]
+    assert reported.kept == "yes"
+    assert "AGENTDAG_TEST_NOT_ALLOWED" not in reported.names
+
+
+@pytest.mark.os_posix
+@pytest.mark.skipif(sys.platform == "win32", reason="a substitute SYSTEMROOT stops a Windows child from starting")
+def test_noscope_keeps_the_callers_own_systemroot_value(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``SYSTEMROOT`` the caller put into ``env`` wins over this process's."""
+    monkeypatch.setenv("SYSTEMROOT", "/opt/example-systemroot")
+
+    reported = _child_environment(
+        NoScope(), unit="agentdag-noscope-env-own", env={"SYSTEMROOT": "/opt/caller-systemroot"}, cwd=tmp_path
+    )
+
+    assert reported.systemroot == "/opt/caller-systemroot"
 
 
 @pytest.mark.os_posix
