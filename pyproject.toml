@@ -10,13 +10,13 @@ dependencies = [
     "click>=8.5.1",
     "lib_cli_exit_tools>=2.5.0",
     # 6.4.2: validate_config, the check config --profile runs, refuses exactly what init() refuses.
-    "lib_log_rich>=8.2.2",
+    "lib_log_rich>=8.3.1",
     # Imported directly: the logging setup reads the LOG_* lines of a .env itself.
     "python-dotenv>=1.2.4",
-    "lib_layered_config>=8.1.0",
+    "lib_layered_config>=9.1.1",
     "btx_lib_mail>=4.6.4",
     "pydantic>=2.14.3",
-    "orjson>=3.13.0",
+    "pydantic-core",  # JSON (ships with pydantic)
     "claude-agent-sdk>=0.2.180",
     "filelock>=4.2.10",
     "pyyaml>=6.0.3",

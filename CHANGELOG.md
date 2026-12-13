@@ -6,6 +6,21 @@ the [Keep a Changelog](https://keepachangelog.com/) format.
 
 ## [Unreleased]
 
+### Changed
+
+- `--set` values are read with pydantic-core instead of orjson. A value holding a byte that is not
+  valid UTF-8, `NaN`, `Infinity` or a number too large to be finite stays the text given, as
+  before.
+- Runtime floors raised: `lib_log_rich>=8.3.1` and `lib_layered_config>=9.1.1`, the releases
+  without orjson.
+
+### Fixed
+
+- On Windows, a child started by `NoScope` or `SystemdScope` with an environment that lacks
+  `SYSTEMROOT` (an allowlist, or an empty mapping) died before doing any work (WinError 10106 on
+  importing asyncio). Both scopes now add this process's `SYSTEMROOT` when the given environment
+  lacks it, and nothing else; a `SYSTEMROOT` the caller passes still wins.
+
 ## [0.1.5] - 2026-11-18
 
 ### Changed
