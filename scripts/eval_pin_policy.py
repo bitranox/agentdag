@@ -21,9 +21,25 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import yaml
+
+
+class _SafeDump(Protocol):
+    """The one ``yaml.safe_dump`` call shape this file uses (no stream: it returns the text).
+
+    types-PyYAML 6.0.12.20261206 types the ``width`` parameter through ``_typeshed.FloatInt``,
+    which pyright 1.1.414's bundled typeshed does not define, so the stub's own signature reads
+    partially unknown; this names the part of it the call relies on.
+    """
+
+    def __call__(self, data: object, /, *, sort_keys: bool, default_flow_style: bool, allow_unicode: bool) -> str: ...
+
+
+# Remove the ignore once pyright's bundled typeshed defines _typeshed.FloatInt: the access itself
+# is what reads partially unknown, so a cast alone cannot clear it.
+_safe_dump = cast("_SafeDump", yaml.safe_dump)  # pyright: ignore[reportUnknownMemberType]
 
 __all__ = ["PinningError", "pin_policy"]
 
@@ -104,7 +120,7 @@ def pin_policy(source: Path, dest: Path, *, alias: str) -> Path:
             row["available"] = False
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    body = yaml.safe_dump(table, sort_keys=False, default_flow_style=False, allow_unicode=True)
+    body = _safe_dump(table, sort_keys=False, default_flow_style=False, allow_unicode=True)
     dest.write_text(HEADER.format(source=source, alias=alias) + body, encoding="utf-8")
     # Re-read rather than trust the write: a table this file emitted but the loader refuses is a
     # launch that dies after the seeding, and the only cheap moment to find that out is here.
